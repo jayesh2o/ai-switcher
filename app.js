@@ -365,7 +365,25 @@ function ensureChat(firstText) {
   return chat;
 }
 
-async function streamFromProvider(candidate, history, onToken) {
+function extractContent(content) {
+  if (typeof content === "string") return content;
+  if (Array.isArray(content)) {
+    return content.map((part) =>
+      typeof part === "string" ? part : (part?.text || part?.content || "")
+    ).join("");
+  }
+  return "";
+}
+function providerError(provider, status, payload) {
+  const err = payload?.error || payload || {};
+  const detail = err.message || err.metadata?.raw || payload?.message || "";
+  return Object.assign(
+    new Error(`${provider.label}${status ? ` ${status}` : ""}${detail ? `: ${detail}` : ""}`),
+    { retryable: status !== 401 && status !== 403, status }
+  );
+}
+
+async function requestFromProvider(candidate, history, onToken, stream) {
   const provider = PROVIDERS[candidate.provider];
   const key = getKey(candidate.provider);
   if (!key) throw Object.assign(new Error(`No ${provider.label} key saved.`), { retryable: false });
@@ -375,6 +393,18 @@ async function streamFromProvider(candidate, history, onToken) {
     ...(systemPrompt ? [{ role: "system", content: systemPrompt }] : []),
     ...history,
   ];
+  const body = {
+    model: candidate.id,
+    messages,
+    stream,
+    // Cap output length: some OpenRouter models otherwise reserve their full
+    // context window and fail with a credits/max_tokens error on free keys.
+    max_tokens: 4096,
+  };
+  if (candidate.provider === "openrouter") {
+    body.provider = { allow_fallbacks: true, sort: "throughput" };
+    body.transforms = ["middle-out"];
+  }
   const res = await fetch(`${provider.baseUrl}/chat/completions`, {
     method: "POST",
     headers: {
@@ -382,46 +412,67 @@ async function streamFromProvider(candidate, history, onToken) {
       Authorization: `Bearer ${key}`,
       ...provider.extraHeaders(),
     },
-    body: JSON.stringify({ model: candidate.id, messages, stream: true }),
+    body: JSON.stringify(body),
     signal: abortController.signal,
   });
   if (!res.ok) {
-    let detail = "";
-    try {
-      const err = await res.json();
-      detail = err.error?.message || err.message || "";
-    } catch { /* non-JSON error */ }
-    const retryable = [404, 408, 409, 429, 500, 502, 503, 504].includes(res.status);
-    throw Object.assign(
-      new Error(`${provider.label} ${res.status}${detail ? `: ${detail}` : ""}`),
-      { retryable, status: res.status }
-    );
+    let payload = null;
+    try { payload = await res.json(); } catch { /* non-JSON error */ }
+    throw providerError(provider, res.status, payload);
+  }
+
+  if (!stream) {
+    const json = await res.json();
+    if (json.error) throw providerError(provider, json.error.code, json);
+    const full = extractContent(json.choices?.[0]?.message?.content);
+    if (!full.trim()) {
+      throw Object.assign(new Error("The model returned an empty reply."), { retryable: true });
+    }
+    onToken(full);
+    return full;
   }
   if (!res.body) throw new Error("Streaming is not supported by this browser response.");
 
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
-  let buffer = "", full = "";
+  let buffer = "", full = "", streamError = null;
+  const handleLine = (line) => {
+    const trimmed = line.trim();
+    if (!trimmed.startsWith("data:")) return; // skips SSE comments/keepalives
+    const payload = trimmed.slice(5).trim();
+    if (!payload || payload === "[DONE]") return;
+    let json;
+    try { json = JSON.parse(payload); } catch { return; }
+    if (json.error) { streamError = providerError(provider, json.error.code, json); return; }
+    const choice = json.choices?.[0];
+    const delta = extractContent(choice?.delta?.content ?? choice?.message?.content);
+    if (delta) { full += delta; onToken(full); }
+  };
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
     buffer += decoder.decode(value, { stream: true });
     const lines = buffer.split("\n");
     buffer = lines.pop() || "";
-    for (const line of lines) {
-      const trimmed = line.trim();
-      if (!trimmed.startsWith("data:")) continue;
-      const payload = trimmed.slice(5).trim();
-      if (payload === "[DONE]") continue;
-      try {
-        const json = JSON.parse(payload);
-        const delta = json.choices?.[0]?.delta?.content || "";
-        if (delta) { full += delta; onToken(full); }
-      } catch { /* partial JSON line; ignore */ }
-    }
+    for (const line of lines) handleLine(line);
   }
-  if (!full.trim()) throw Object.assign(new Error("The model returned an empty reply."), { retryable: true });
+  if (buffer) handleLine(buffer);
+  if (!full.trim() && streamError) throw streamError;
+  if (!full.trim()) {
+    throw Object.assign(new Error("The model returned an empty reply."), { retryable: true });
+  }
   return full;
+}
+
+async function streamFromProvider(candidate, history, onToken) {
+  try {
+    return await requestFromProvider(candidate, history, onToken, true);
+  } catch (err) {
+    // Some free/upstream models mishandle streaming. If nothing arrived yet,
+    // retry the same model once without streaming before giving up on it.
+    if (err.name === "AbortError" || err.status === 401 || err.status === 403) throw err;
+    return requestFromProvider(candidate, history, onToken, false);
+  }
 }
 
 async function sendMessage(text) {
@@ -451,6 +502,13 @@ async function sendMessage(text) {
     const id = rest.join(":");
     const known = (catalog[provider] || []).find((m) => m.id === id);
     candidates = [{ provider, id, name: known?.name || id }];
+    if (provider === "openrouter" && id !== "openrouter/free" && getKey("openrouter")) {
+      candidates.push({ provider: "openrouter", id: "openrouter/free", name: "OpenRouter Free Router" });
+    }
+    const backup = autoCandidates().find(
+      (m) => !(m.provider === provider && m.id === id)
+    );
+    if (backup) candidates.push(backup);
   }
   if (!candidates.length) {
     chat.messages.push({
@@ -488,8 +546,8 @@ async function sendMessage(text) {
         scrollToBottom(false);
       });
       answered = { role: "assistant", content: full, modelName: candidate.name };
-      if (selectedModel === "auto" && i > 0) {
-        toast(`Auto switched to ${candidate.name}`);
+      if (i > 0) {
+        toast(`${candidates[0].name} was unavailable — answered with ${candidate.name}`);
       }
       break;
     } catch (err) {
@@ -503,7 +561,7 @@ async function sendMessage(text) {
       // Only fall through to the next model in Auto mode, before any
       // tokens arrived, and only for availability-style failures.
       const canFallback =
-        selectedModel === "auto" && !streamed && err.retryable !== false &&
+        !streamed && err.retryable !== false &&
         err.status !== 401 && err.status !== 403;
       if (!canFallback) break;
     }
