@@ -1,1 +1,1 @@
-{"background_color":"#212121","display":"standalone","icons":[{"purpose":"any","sizes":"any","src":"icon.svg","type":"image/svg+xml"}],"name":"ai-switcher — Multi-Model Chat","short_name":"ai-switcher","start_url":".","theme_color":"#212121"}
+{"name": "ai-switcher \u2014 Multi-Model Chat", "short_name": "ai-switcher", "start_url": ".", "scope": ".", "display": "standalone", "background_color": "#212121", "theme_color": "#212121", "icons": [{"src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any"}]}
