@@ -289,3 +289,8 @@ a { color: #7dd3fc; }
   #suggestions { grid-template-columns: 1fr; }
   .disclaimer { font-size: 11px; }
 }
+
+.key-status { margin: 8px 0 0; font-size: 13.5px; }
+.key-status.ok { color: #7ee2a0; }
+.key-status.bad { color: #ff8a8a; }
+.key-status.dim { color: var(--text-dim); }

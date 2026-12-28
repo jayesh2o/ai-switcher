@@ -215,7 +215,8 @@ const els = {
   setupKeysBtn: $("setup-keys-btn"),
 };
 
-let catalog = structuredClone(FALLBACK_MODELS); // { provider: [{id,name,context}] }
+let catalog = structuredClone(FALLBACK_MODELS);
+let providerStatus = {}; // provider -> { state: "ok"|"bad"|"unknown"|"saved", detail: string } // { provider: [{id,name,context}] }
 let chats = loadJSON("tm_chats", []);
 let activeChatId = localStorage.getItem("tm_active_chat") || null;
 let selectedModel = localStorage.getItem("tm_model") || "auto"; // "auto" | "provider:modelId"
@@ -283,6 +284,75 @@ function autoCandidates() {
   return out;
 }
 
+
+/* ---------------- Key status & credits ----------------
+   Only some providers expose a balance API: OpenRouter and DeepSeek do.
+   For the rest we can still verify the key works (via their model list),
+   but the remaining credit isn't available to apps — it lives in their
+   dashboards. Perplexity can't even be verified without sending a message. */
+async function fetchBalance(providerId) {
+  const key = getKey(providerId);
+  if (!key) return null;
+  try {
+    if (providerId === "openrouter") {
+      const res = await fetch(`${PROVIDERS.openrouter.baseUrl}/auth/key`, {
+        headers: { Authorization: `Bearer ${key}` },
+      });
+      if (res.status === 401 || res.status === 403) return { state: "bad", detail: "key rejected" };
+      if (!res.ok) return null;
+      const d = (await res.json()).data || {};
+      if (d.limit_remaining != null) {
+        return { state: "ok", detail: `$${Number(d.limit_remaining).toFixed(2)} credits left` };
+      }
+      if (d.is_free_tier) return { state: "ok", detail: "free tier" };
+      return { state: "ok", detail: `$${Number(d.usage || 0).toFixed(2)} used so far` };
+    }
+    if (providerId === "deepseek") {
+      const res = await fetch("https://api.deepseek.com/user/balance", {
+        headers: { Authorization: `Bearer ${key}` },
+      });
+      if (res.status === 401 || res.status === 403) return { state: "bad", detail: "key rejected" };
+      if (!res.ok) return null;
+      const data = await res.json();
+      const info = (data.balance_infos || [])[0];
+      if (!info) return null;
+      const symbol = info.currency === "CNY" ? "¥" : "$";
+      return {
+        state: data.is_available ? "ok" : "bad",
+        detail: `${symbol}${Number(info.total_balance).toFixed(2)} credits left`,
+      };
+    }
+  } catch { /* network error: leave status as-is */ }
+  return null;
+}
+async function refreshBalances() {
+  for (const providerId of ["openrouter", "deepseek"]) {
+    if (!getKey(providerId)) continue;
+    const balance = await fetchBalance(providerId);
+    if (balance) providerStatus[providerId] = balance;
+  }
+  renderKeyStatuses();
+  renderModelPicker();
+}
+function statusText(providerId) {
+  if (!getKey(providerId)) return { cls: "dim", text: "No key — models unavailable" };
+  const st = providerStatus[providerId];
+  if (!st) return { cls: "dim", text: "Key saved — checking…" };
+  if (st.state === "ok") return { cls: "ok", text: `✓ Usable${st.detail ? ` · ${st.detail}` : ""}` };
+  if (st.state === "bad") return { cls: "bad", text: `✗ ${st.detail || "Key rejected — check it in the provider console"}` };
+  if (st.state === "saved") return { cls: "dim", text: "Key saved — can't verify without sending a message" };
+  return { cls: "dim", text: "Key saved — couldn't verify right now" };
+}
+function renderKeyStatuses() {
+  for (const providerId of Object.keys(PROVIDERS)) {
+    const el = $(`status-${providerId}`);
+    if (!el) continue;
+    const { cls, text } = statusText(providerId);
+    el.className = `key-status ${cls}`;
+    el.textContent = text;
+  }
+}
+
 async function discoverModels() {
   // OpenRouter: public catalog, keep free text models.
   try {
@@ -305,6 +375,10 @@ async function discoverModels() {
 
   // Every other provider: live catalog with the user's key (OpenAI-style
   // /models). Failures keep the fallback catalog for that provider.
+  if (getKey("openrouter")) {
+    const balance = await fetchBalance("openrouter");
+    if (balance) providerStatus.openrouter = balance;
+  }
   await Promise.all(Object.keys(PROVIDERS)
     .filter((p) => p !== "openrouter" && !PROVIDERS[p].noDiscovery && getKey(p))
     .map(async (providerId) => {
@@ -316,7 +390,15 @@ async function discoverModels() {
             ? provider.discoveryHeaders(key)
             : { Authorization: `Bearer ${key}`, ...(provider.extraHeaders ? provider.extraHeaders() : {}) },
         });
-        if (!res.ok) return;
+        if (res.status === 401 || res.status === 403) {
+          providerStatus[providerId] = { state: "bad", detail: "key rejected" };
+          return;
+        }
+        if (!res.ok) {
+          providerStatus[providerId] = { state: "unknown" };
+          return;
+        }
+        providerStatus[providerId] = { state: "ok", detail: "balance not shown by this provider" };
         const data = await res.json();
         const list = Array.isArray(data) ? data : (data.data || data.models || []);
         const models = list
@@ -332,8 +414,16 @@ async function discoverModels() {
           .filter((m) => !provider.modelFilter || provider.modelFilter.test(m.id))
           .map((m) => ({ id: m.id, name: m.name || prettifyModelName(m.id), context: m.context }));
         if (models.length) catalog[providerId] = models;
-      } catch { /* keep fallback catalog */ }
+      } catch {
+        providerStatus[providerId] = { state: "unknown" };
+      }
     }));
+  if (getKey("perplexity")) providerStatus.perplexity = { state: "saved" };
+  if (getKey("deepseek")) {
+    const balance = await fetchBalance("deepseek");
+    if (balance) providerStatus.deepseek = balance;
+  }
+  renderKeyStatuses();
   renderModelPicker();
 }
 function prettifyModelName(id) {
@@ -355,9 +445,14 @@ function renderModelPicker() {
 
   for (const provider of Object.keys(PROVIDERS)) {
     const group = document.createElement("optgroup");
-    group.label = getKey(provider)
-      ? PROVIDERS[provider].label
-      : `${PROVIDERS[provider].label} (add key in Settings)`;
+    const st = providerStatus[provider];
+    group.label = !getKey(provider)
+      ? `${PROVIDERS[provider].label} (add key in Settings)`
+      : st?.state === "bad"
+        ? `${PROVIDERS[provider].label} (key rejected)`
+        : st?.detail && /credits left|free tier/.test(st.detail)
+          ? `${PROVIDERS[provider].label} ✓ ${st.detail}`
+          : `${PROVIDERS[provider].label} ✓`;
     for (const model of rankedModels(provider).slice(0, 30)) {
       const opt = document.createElement("option");
       opt.value = `${provider}:${model.id}`;
@@ -748,6 +843,7 @@ async function sendMessage(text) {
   }
   saveChats(); renderMessages();
   els.input.focus();
+  if (answered) refreshBalances();
 }
 
 /* ---------------- Composer & UI wiring ---------------- */
@@ -816,6 +912,7 @@ function buildSettingsFields() {
                autocomplete="off" spellcheck="false" />
         <button type="button" class="ghost-btn toggle-key" data-target="${providerId}-key">Show</button>
       </div>
+      <p class="key-status dim" id="status-${providerId}"></p>
       <p class="hint">Get one at
         <a href="${provider.getKeyUrl}" target="_blank" rel="noopener noreferrer">${provider.getKeyHost}</a>.</p>`;
     container.appendChild(field);
@@ -835,6 +932,7 @@ function openSettings() {
   }
   $("system-prompt").value = localStorage.getItem("tm_system_prompt") || "";
   $("settings-status").textContent = "";
+  renderKeyStatuses();
   els.settingsBackdrop.hidden = false;
 }
 function closeSettings() { els.settingsBackdrop.hidden = true; }
@@ -869,7 +967,8 @@ $("clear-keys-btn").addEventListener("click", () => {
     $(`${providerId}-key`).value = "";
   }
   $("settings-status").textContent = "Keys removed from this browser.";
-  renderModelPicker(); renderMessages();
+  providerStatus = {};
+  renderKeyStatuses(); renderModelPicker(); renderMessages();
 });
 
 /* ---------------- Init ---------------- */
