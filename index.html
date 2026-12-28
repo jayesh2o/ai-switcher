@@ -101,26 +101,13 @@
       <p class="modal-intro">
         This app is <strong>bring-your-own-key</strong>. Paste a key below and it's saved only in
         this browser's local storage — never in the GitHub repo, never sent anywhere except
-        directly to that provider. Add keys on each device you use.
+        directly to that provider. Add keys on each device you use. You only need
+        one — OpenRouter, Groq, Gemini, Mistral and Cerebras have free tiers.
+        Heads-up: in <strong>Auto</strong> mode the app picks the best model among
+        the providers you've added keys for, which may be a paid one.
       </p>
 
-      <div class="field">
-        <label for="openrouter-key">OpenRouter API key <span class="badge">many free models</span></label>
-        <div class="key-row">
-          <input id="openrouter-key" type="password" placeholder="sk-or-v1-…" autocomplete="off" spellcheck="false" />
-          <button type="button" class="ghost-btn toggle-key" data-target="openrouter-key">Show</button>
-        </div>
-        <p class="hint">Get one free at <a href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">openrouter.ai/keys</a> → Create Key.</p>
-      </div>
-
-      <div class="field">
-        <label for="groq-key">Groq API key <span class="badge">fast &amp; free</span></label>
-        <div class="key-row">
-          <input id="groq-key" type="password" placeholder="gsk_…" autocomplete="off" spellcheck="false" />
-          <button type="button" class="ghost-btn toggle-key" data-target="groq-key">Show</button>
-        </div>
-        <p class="hint">Get one free at <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">console.groq.com/keys</a> → Create API Key.</p>
-      </div>
+      <div id="provider-fields"></div>
 
       <div class="field">
         <label for="system-prompt">System prompt <span class="badge subtle">optional</span></label>

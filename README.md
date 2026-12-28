@@ -21,10 +21,12 @@ This app never contains API keys. You paste your own keys into the app's
 **Settings** screen; they're stored only in that browser's `localStorage`
 and sent only directly to the provider you choose. Add them once per device.
 
-Free keys:
-
-- **OpenRouter** (one key, many free models): https://openrouter.ai/keys
-- **Groq** (fast, free tier): https://console.groq.com/keys
+Supported providers (add any one key, or several — Auto picks the best
+model across all of them): OpenRouter, Groq, OpenAI, Anthropic (Claude),
+Google Gemini, xAI (Grok), DeepSeek, Mistral, Cerebras, Together AI,
+Hugging Face, Perplexity, and Cohere. The Settings screen links to where
+each key is created. OpenRouter, Groq, Gemini, Mistral, and Cerebras have
+free tiers.
 
 Never commit a key to this repo, and never share one in chat. If a key is
 ever exposed, revoke it in the provider's console and create a new one.

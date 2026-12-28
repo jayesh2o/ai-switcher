@@ -6,19 +6,95 @@
 
 const PROVIDERS = {
   openrouter: {
-    label: "OpenRouter",
+    label: "OpenRouter", badge: "many free models",
     baseUrl: "https://openrouter.ai/api/v1",
-    keyStorage: "tm_key_openrouter",
-    extraHeaders: () => ({
-      "HTTP-Referer": location.origin,
-      "X-Title": "ai-switcher",
-    }),
+    keyStorage: "tm_key_openrouter", keyHint: "sk-or-v1-…",
+    getKeyUrl: "https://openrouter.ai/keys", getKeyHost: "openrouter.ai/keys",
+    extraHeaders: () => ({ "HTTP-Referer": location.origin, "X-Title": "ai-switcher" }),
   },
   groq: {
-    label: "Groq",
+    label: "Groq", badge: "fast & free",
     baseUrl: "https://api.groq.com/openai/v1",
-    keyStorage: "tm_key_groq",
-    extraHeaders: () => ({}),
+    keyStorage: "tm_key_groq", keyHint: "gsk_…",
+    getKeyUrl: "https://console.groq.com/keys", getKeyHost: "console.groq.com/keys",
+  },
+  openai: {
+    label: "OpenAI", badge: "GPT models",
+    baseUrl: "https://api.openai.com/v1",
+    keyStorage: "tm_key_openai", keyHint: "sk-…",
+    getKeyUrl: "https://platform.openai.com/api-keys", getKeyHost: "platform.openai.com/api-keys",
+    maxTokensParam: "max_completion_tokens",
+    modelFilter: /^(gpt-|o\d|chatgpt)/i,
+  },
+  anthropic: {
+    label: "Anthropic", badge: "Claude models",
+    baseUrl: "https://api.anthropic.com/v1",
+    keyStorage: "tm_key_anthropic", keyHint: "sk-ant-…",
+    getKeyUrl: "https://console.anthropic.com/settings/keys", getKeyHost: "console.anthropic.com",
+    extraHeaders: () => ({ "anthropic-dangerous-direct-browser-access": "true" }),
+    discoveryHeaders: (key) => ({
+      "x-api-key": key, "anthropic-version": "2023-06-01",
+      "anthropic-dangerous-direct-browser-access": "true",
+    }),
+    modelFilter: /^claude/i,
+  },
+  google: {
+    label: "Google Gemini", badge: "free tier",
+    baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai",
+    keyStorage: "tm_key_google", keyHint: "AIza…",
+    getKeyUrl: "https://aistudio.google.com/apikey", getKeyHost: "aistudio.google.com/apikey",
+    modelFilter: /^(gemini|gemma)/i,
+  },
+  xai: {
+    label: "xAI", badge: "Grok models",
+    baseUrl: "https://api.x.ai/v1",
+    keyStorage: "tm_key_xai", keyHint: "xai-…",
+    getKeyUrl: "https://console.x.ai", getKeyHost: "console.x.ai",
+    modelFilter: /^grok/i,
+  },
+  deepseek: {
+    label: "DeepSeek", badge: "cheap & strong",
+    baseUrl: "https://api.deepseek.com",
+    keyStorage: "tm_key_deepseek", keyHint: "sk-…",
+    getKeyUrl: "https://platform.deepseek.com/api_keys", getKeyHost: "platform.deepseek.com",
+  },
+  mistral: {
+    label: "Mistral", badge: "free tier",
+    baseUrl: "https://api.mistral.ai/v1",
+    keyStorage: "tm_key_mistral", keyHint: "…",
+    getKeyUrl: "https://console.mistral.ai/api-keys", getKeyHost: "console.mistral.ai",
+  },
+  cerebras: {
+    label: "Cerebras", badge: "very fast, free tier",
+    baseUrl: "https://api.cerebras.ai/v1",
+    keyStorage: "tm_key_cerebras", keyHint: "csk-…",
+    getKeyUrl: "https://cloud.cerebras.ai", getKeyHost: "cloud.cerebras.ai",
+  },
+  together: {
+    label: "Together AI", badge: "open models",
+    baseUrl: "https://api.together.xyz/v1",
+    keyStorage: "tm_key_together", keyHint: "…",
+    getKeyUrl: "https://api.together.ai/settings/api-keys", getKeyHost: "api.together.ai",
+  },
+  huggingface: {
+    label: "Hugging Face", badge: "open models",
+    baseUrl: "https://router.huggingface.co/v1",
+    keyStorage: "tm_key_huggingface", keyHint: "hf_…",
+    getKeyUrl: "https://huggingface.co/settings/tokens", getKeyHost: "huggingface.co/settings/tokens",
+  },
+  perplexity: {
+    label: "Perplexity", badge: "search answers",
+    baseUrl: "https://api.perplexity.ai",
+    keyStorage: "tm_key_perplexity", keyHint: "pplx-…",
+    getKeyUrl: "https://www.perplexity.ai/settings/api", getKeyHost: "perplexity.ai/settings/api",
+    noDiscovery: true,
+  },
+  cohere: {
+    label: "Cohere", badge: "Command models",
+    baseUrl: "https://api.cohere.com/compatibility/v1",
+    keyStorage: "tm_key_cohere", keyHint: "…",
+    getKeyUrl: "https://dashboard.cohere.com/api-keys", getKeyHost: "dashboard.cohere.com",
+    modelFilter: /^command/i,
   },
 };
 
@@ -40,26 +116,93 @@ const FALLBACK_MODELS = {
     { id: "qwen/qwen3-32b", name: "Qwen3 32B" },
     { id: "llama-3.1-8b-instant", name: "Llama 3.1 8B Instant" },
   ],
+  openai: [
+    { id: "gpt-5", name: "GPT-5" },
+    { id: "gpt-5-mini", name: "GPT-5 Mini" },
+    { id: "gpt-4o", name: "GPT-4o" },
+    { id: "gpt-4o-mini", name: "GPT-4o Mini" },
+  ],
+  anthropic: [
+    { id: "claude-sonnet-4-5", name: "Claude Sonnet 4.5" },
+    { id: "claude-opus-4-1", name: "Claude Opus 4.1" },
+    { id: "claude-haiku-4-5", name: "Claude Haiku 4.5" },
+  ],
+  google: [
+    { id: "gemini-2.5-pro", name: "Gemini 2.5 Pro" },
+    { id: "gemini-2.5-flash", name: "Gemini 2.5 Flash" },
+    { id: "gemini-2.5-flash-lite", name: "Gemini 2.5 Flash-Lite" },
+  ],
+  xai: [
+    { id: "grok-4", name: "Grok 4" },
+    { id: "grok-4-fast-reasoning", name: "Grok 4 Fast" },
+    { id: "grok-3-mini", name: "Grok 3 Mini" },
+  ],
+  deepseek: [
+    { id: "deepseek-chat", name: "DeepSeek Chat (V3)" },
+    { id: "deepseek-reasoner", name: "DeepSeek Reasoner (R1)" },
+  ],
+  mistral: [
+    { id: "mistral-large-latest", name: "Mistral Large" },
+    { id: "mistral-medium-latest", name: "Mistral Medium" },
+    { id: "mistral-small-latest", name: "Mistral Small" },
+    { id: "codestral-latest", name: "Codestral" },
+  ],
+  cerebras: [
+    { id: "gpt-oss-120b", name: "GPT-OSS 120B" },
+    { id: "llama-3.3-70b", name: "Llama 3.3 70B" },
+    { id: "qwen-3-32b", name: "Qwen3 32B" },
+  ],
+  together: [
+    { id: "deepseek-ai/DeepSeek-R1", name: "DeepSeek R1" },
+    { id: "meta-llama/Llama-3.3-70B-Instruct-Turbo", name: "Llama 3.3 70B Turbo" },
+    { id: "Qwen/Qwen3-Coder-480B-A35B-Instruct-FP8", name: "Qwen3 Coder 480B" },
+  ],
+  huggingface: [
+    { id: "deepseek-ai/DeepSeek-R1", name: "DeepSeek R1" },
+    { id: "meta-llama/Llama-3.3-70B-Instruct", name: "Llama 3.3 70B" },
+    { id: "Qwen/Qwen3-Coder-480B-A35B-Instruct", name: "Qwen3 Coder 480B" },
+  ],
+  perplexity: [
+    { id: "sonar-pro", name: "Sonar Pro (search)" },
+    { id: "sonar", name: "Sonar (search)" },
+    { id: "sonar-reasoning-pro", name: "Sonar Reasoning Pro" },
+    { id: "sonar-deep-research", name: "Sonar Deep Research" },
+  ],
+  cohere: [
+    { id: "command-a-03-2025", name: "Command A" },
+    { id: "command-r-plus-08-2024", name: "Command R+" },
+    { id: "command-r-08-2024", name: "Command R" },
+  ],
 };
 
 /* Rough quality ranking for Auto mode. Higher = preferred.
    Matched against the model id/name; context length breaks ties. */
 const QUALITY_HINTS = [
-  [/deepseek.*r1|deepseek.*v3/i, 90],
-  [/qwen3.*(coder|max|235b)/i, 88],
+  [/claude.*opus/i, 97],
+  [/gpt-5(?!.*(mini|nano|chat))/i, 96],
+  [/gemini.*(2\.5|3).*pro/i, 95],
+  [/grok-4(?!.*fast)/i, 94],
+  [/claude.*sonnet/i, 93],
+  [/o3|o4-mini/i, 92],
+  [/deepseek.*r1|deepseek.*v3|deepseek-chat|deepseek-reasoner/i, 90],
+  [/sonar.*(deep|reasoning)/i, 89],
+  [/qwen3.*(coder|max|235b|480b)/i, 88],
   [/gpt-oss-120b/i, 86],
   [/llama-?4|llama-3\.3-70b/i, 84],
   [/kimi|moonshot/i, 82],
   [/gemini.*(pro|flash)/i, 80],
+  [/gpt-4o(?!.*mini)/i, 80],
+  [/sonar/i, 79],
   [/qwen/i, 78],
   [/glm/i, 76],
+  [/command-a/i, 75],
   [/mistral.*(large|medium|small)/i, 72],
   [/gpt-oss-20b/i, 70],
   [/llama.*70b/i, 68],
   [/deepseek/i, 66],
-  [/8b|7b|mini|nano|lite|instant/i, 30],
+  [/8b|7b|mini|nano|lite|instant|haiku/i, 30],
 ];
-const NON_CHAT = /whisper|tts|speech|guard|embed|moderation|rerank|image|audio|vision-only/i;
+const NON_CHAT = /whisper|tts|speech|guard|embed|moderation|rerank|image|audio|vision-only|realtime|transcribe|dall-e|imagen|veo|ocr|voxtral|lyria|computer-use/i;
 
 const $ = (id) => document.getElementById(id);
 const els = {
@@ -160,25 +303,40 @@ async function discoverModels() {
     }
   } catch { /* keep fallback catalog */ }
 
-  // Groq: catalog needs the user's key.
-  const groqKey = getKey("groq");
-  if (groqKey) {
-    try {
-      const res = await fetch(`${PROVIDERS.groq.baseUrl}/models`, {
-        headers: { Authorization: `Bearer ${groqKey}` },
-      });
-      if (res.ok) {
+  // Every other provider: live catalog with the user's key (OpenAI-style
+  // /models). Failures keep the fallback catalog for that provider.
+  await Promise.all(Object.keys(PROVIDERS)
+    .filter((p) => p !== "openrouter" && !PROVIDERS[p].noDiscovery && getKey(p))
+    .map(async (providerId) => {
+      const provider = PROVIDERS[providerId];
+      const key = getKey(providerId);
+      try {
+        const res = await fetch(`${provider.baseUrl}/models`, {
+          headers: provider.discoveryHeaders
+            ? provider.discoveryHeaders(key)
+            : { Authorization: `Bearer ${key}`, ...(provider.extraHeaders ? provider.extraHeaders() : {}) },
+        });
+        if (!res.ok) return;
         const data = await res.json();
-        const models = (data.data || [])
-          .filter((m) => m.active !== false && !NON_CHAT.test(m.id))
-          .map((m) => ({ id: m.id, name: prettifyGroqName(m.id), context: m.context_window || 0 }));
-        if (models.length) catalog.groq = models;
-      }
-    } catch { /* keep fallback catalog */ }
-  }
+        const list = Array.isArray(data) ? data : (data.data || data.models || []);
+        const models = list
+          .map((m) => ({
+            raw: m,
+            id: String(m.id || m.name || "").replace(/^models\//, ""),
+            name: m.display_name || m.displayName || null,
+            context: m.context_length || m.context_window || m.max_model_len || m.inputTokenLimit || 0,
+          }))
+          .filter((m) => m.id && !NON_CHAT.test(m.id))
+          .filter((m) => m.raw.active !== false)
+          .filter((m) => !m.raw.type || m.raw.type === "chat")
+          .filter((m) => !provider.modelFilter || provider.modelFilter.test(m.id))
+          .map((m) => ({ id: m.id, name: m.name || prettifyModelName(m.id), context: m.context }));
+        if (models.length) catalog[providerId] = models;
+      } catch { /* keep fallback catalog */ }
+    }));
   renderModelPicker();
 }
-function prettifyGroqName(id) {
+function prettifyModelName(id) {
   return id.replace(/[-_]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
@@ -397,10 +555,11 @@ async function requestFromProvider(candidate, history, onToken, stream) {
     model: candidate.id,
     messages,
     stream,
-    // Cap output length: some OpenRouter models otherwise reserve their full
-    // context window and fail with a credits/max_tokens error on free keys.
-    max_tokens: 4096,
   };
+  // Cap output length: some OpenRouter models otherwise reserve their full
+  // context window and fail with a credits/max_tokens error on free keys.
+  // (OpenAI's newer models renamed the parameter.)
+  body[provider.maxTokensParam || "max_tokens"] = 4096;
   if (candidate.provider === "openrouter") {
     body.provider = { allow_fallbacks: true, sort: "throughput" };
     body.transforms = ["middle-out"];
@@ -410,7 +569,7 @@ async function requestFromProvider(candidate, history, onToken, stream) {
     headers: {
       "Content-Type": "application/json",
       Authorization: `Bearer ${key}`,
-      ...provider.extraHeaders(),
+      ...(provider.extraHeaders ? provider.extraHeaders() : {}),
     },
     body: JSON.stringify(body),
     signal: abortController.signal,
@@ -479,7 +638,7 @@ async function sendMessage(text) {
   if (generating || !text.trim()) return;
   if (!hasAnyKey()) {
     openSettings();
-    toast("Add an OpenRouter or Groq key first — both are free.");
+    toast("Add a provider key first — OpenRouter, Groq and Gemini have free tiers.");
     return;
   }
   const chat = ensureChat(text);
@@ -643,9 +802,37 @@ $("close-sidebar-btn").addEventListener("click", closeSidebar);
 els.backdrop.addEventListener("click", closeSidebar);
 
 /* ---------------- Settings ---------------- */
+function buildSettingsFields() {
+  const container = $("provider-fields");
+  container.innerHTML = "";
+  for (const [providerId, provider] of Object.entries(PROVIDERS)) {
+    const field = document.createElement("div");
+    field.className = "field";
+    field.innerHTML = `
+      <label for="${providerId}-key">${provider.label} API key
+        <span class="badge">${provider.badge}</span></label>
+      <div class="key-row">
+        <input id="${providerId}-key" type="password" placeholder="${provider.keyHint}"
+               autocomplete="off" spellcheck="false" />
+        <button type="button" class="ghost-btn toggle-key" data-target="${providerId}-key">Show</button>
+      </div>
+      <p class="hint">Get one at
+        <a href="${provider.getKeyUrl}" target="_blank" rel="noopener noreferrer">${provider.getKeyHost}</a>.</p>`;
+    container.appendChild(field);
+  }
+  container.querySelectorAll(".toggle-key").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const input = $(btn.dataset.target);
+      const show = input.type === "password";
+      input.type = show ? "text" : "password";
+      btn.textContent = show ? "Hide" : "Show";
+    });
+  });
+}
 function openSettings() {
-  $("openrouter-key").value = getKey("openrouter");
-  $("groq-key").value = getKey("groq");
+  for (const providerId of Object.keys(PROVIDERS)) {
+    $(`${providerId}-key`).value = getKey(providerId);
+  }
   $("system-prompt").value = localStorage.getItem("tm_system_prompt") || "";
   $("settings-status").textContent = "";
   els.settingsBackdrop.hidden = false;
@@ -661,21 +848,12 @@ els.settingsBackdrop.addEventListener("click", (e) => {
 document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") { closeSettings(); closeSidebar(); }
 });
-document.querySelectorAll(".toggle-key").forEach((btn) => {
-  btn.addEventListener("click", () => {
-    const input = $(btn.dataset.target);
-    const show = input.type === "password";
-    input.type = show ? "text" : "password";
-    btn.textContent = show ? "Hide" : "Show";
-  });
-});
 $("save-settings-btn").addEventListener("click", async () => {
-  const orKey = $("openrouter-key").value.trim();
-  const groqKey = $("groq-key").value.trim();
-  if (orKey) localStorage.setItem(PROVIDERS.openrouter.keyStorage, orKey);
-  else localStorage.removeItem(PROVIDERS.openrouter.keyStorage);
-  if (groqKey) localStorage.setItem(PROVIDERS.groq.keyStorage, groqKey);
-  else localStorage.removeItem(PROVIDERS.groq.keyStorage);
+  for (const [providerId, provider] of Object.entries(PROVIDERS)) {
+    const value = $(`${providerId}-key`).value.trim();
+    if (value) localStorage.setItem(provider.keyStorage, value);
+    else localStorage.removeItem(provider.keyStorage);
+  }
   localStorage.setItem("tm_system_prompt", $("system-prompt").value.trim());
   $("settings-status").textContent = "Saved in this browser. Refreshing the model list…";
   await discoverModels();
@@ -686,20 +864,22 @@ $("save-settings-btn").addEventListener("click", async () => {
   setTimeout(closeSettings, 900);
 });
 $("clear-keys-btn").addEventListener("click", () => {
-  for (const p of Object.values(PROVIDERS)) localStorage.removeItem(p.keyStorage);
-  $("openrouter-key").value = "";
-  $("groq-key").value = "";
+  for (const [providerId, provider] of Object.entries(PROVIDERS)) {
+    localStorage.removeItem(provider.keyStorage);
+    $(`${providerId}-key`).value = "";
+  }
   $("settings-status").textContent = "Keys removed from this browser.";
   renderModelPicker(); renderMessages();
 });
 
 /* ---------------- Init ---------------- */
 if (!activeChat() && chats.length) activeChatId = chats[0].id;
+buildSettingsFields();
 renderChatList();
 renderModelPicker();
 renderMessages();
 updateSendButton();
 discoverModels();
 if (!hasAnyKey()) {
-  setStatus("Add a free OpenRouter or Groq key in Settings to start.");
+  setStatus("Add a provider key in Settings to start — several have free tiers.");
 }
